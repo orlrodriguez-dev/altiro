@@ -1,0 +1,62 @@
+# Secretos y credenciales
+.env
+.env.*
+*.env
+secrets/
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+key.properties
+**/key.properties
+serviceAccount*.json
+*-service-account*.json
+*firebase-adminsdk*.json
+google-services.json.bak
+.runtimeconfig.json
+
+# Firebase / emuladores
+.firebase/
+firebase-debug.log*
+firebase-debug.*.log
+ui-debug.log
+firestore-debug.log
+database-debug.log
+.firebaserc.local
+
+# Flutter / Dart
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+.packages
+.pub-cache/
+.pub/
+build/
+**/android/local.properties
+**/android/.gradle/
+**/android/captures/
+**/ios/Pods/
+**/ios/Flutter/.last_build_id
+**/macos/Pods/
+coverage/
+*.log
+
+# Node (functions)
+node_modules/
+functions/lib/
+
+# IDE y SO
+.idea/
+*.iml
+*.ipr
+*.iws
+.vscode/*
+!.vscode/settings.json
+.DS_Store
+Thumbs.db
+*.swp
+*.tmp
+*.bak
+migrate_working_dir/
