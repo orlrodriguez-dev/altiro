@@ -1,3 +1,6 @@
+# Documentación local (no publicada en remoto)
+docs/
+
 # Secretos y credenciales
 .env
 .env.*
@@ -14,6 +17,9 @@ key.properties
 serviceAccount*.json
 *-service-account*.json
 *firebase-adminsdk*.json
+**/firebase_options.dart
+**/google-services.json
+**/GoogleService-Info.plist
 google-services.json.bak
 .runtimeconfig.json
 
