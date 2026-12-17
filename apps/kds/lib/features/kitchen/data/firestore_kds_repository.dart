@@ -28,7 +28,6 @@ class FirestoreKdsRepository extends KdsRepository {
   DateTime? _lastSyncedAt;
 
   List<KdsRestaurantOption> _authorizedRestaurants = const [];
-  List<KdsRestaurantOption> _allRestaurants = const [];
   KdsRestaurantOption? _selectedRestaurant;
   List<KdsTicket> _activeTickets = const [];
 
@@ -52,10 +51,6 @@ class FirestoreKdsRepository extends KdsRepository {
       List.unmodifiable(_authorizedRestaurants);
 
   @override
-  List<KdsRestaurantOption> get allRestaurantsForStagingLink =>
-      List.unmodifiable(_allRestaurants);
-
-  @override
   KdsRestaurantOption? get selectedRestaurant => _selectedRestaurant;
 
   @override
@@ -68,7 +63,6 @@ class FirestoreKdsRepository extends KdsRepository {
 
     try {
       final restSnap = await _firestore.collection('restaurants').get();
-      final all = <KdsRestaurantOption>[];
       final authorized = <KdsRestaurantOption>[];
 
       for (final doc in restSnap.docs) {
@@ -79,7 +73,6 @@ class FirestoreKdsRepository extends KdsRepository {
           emoji: (data['emoji'] as String?) ?? '🍽️',
           available: (data['available'] as bool?) ?? true,
         );
-        all.add(option);
 
         try {
           final memberSnap = await _firestore
@@ -101,7 +94,6 @@ class FirestoreKdsRepository extends KdsRepository {
         }
       }
 
-      _allRestaurants = all;
       _authorizedRestaurants = authorized;
 
       if (_authorizedRestaurants.isNotEmpty) {
@@ -215,22 +207,6 @@ class FirestoreKdsRepository extends KdsRepository {
     }
 
     await _firestore.collection('orders').doc(ticket.docId).update(updates);
-  }
-
-  @override
-  Future<void> linkKitchenRoleInStaging(String restaurantId) async {
-    await _firestore
-        .collection('restaurants')
-        .doc(restaurantId)
-        .collection('members')
-        .doc(uid)
-        .set({
-          'roles': ['kitchen'],
-          'active': true,
-          'updatedAt': FieldValue.serverTimestamp(),
-        }, SetOptions(merge: true));
-
-    await _bootstrap();
   }
 
   List<KdsTicket> _parseActiveTickets(

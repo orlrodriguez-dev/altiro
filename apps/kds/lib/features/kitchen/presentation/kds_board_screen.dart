@@ -26,7 +26,6 @@ class KdsBoardScreen extends StatefulWidget {
 
 class _KdsBoardScreenState extends State<KdsBoardScreen> {
   final Set<String> _busyTicketIds = {};
-  bool _linkingStaging = false;
 
   Future<void> _handleAdvance(KdsTicket ticket) async {
     if (_busyTicketIds.contains(ticket.docId)) return;
@@ -312,7 +311,7 @@ class _KdsBoardScreenState extends State<KdsBoardScreen> {
     }
 
     if (selected == null) {
-      return _buildNoMembershipStagingView(repo);
+      return _buildNoMembershipView();
     }
 
     if (tickets.isEmpty) {
@@ -387,13 +386,12 @@ class _KdsBoardScreenState extends State<KdsBoardScreen> {
     );
   }
 
-  Widget _buildNoMembershipStagingView(KdsRepository repo) {
-    final options = repo.allRestaurantsForStagingLink;
+  Widget _buildNoMembershipView() {
     return Center(
       child: SingleChildScrollView(
         padding: const EdgeInsets.all(24),
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 520),
+          constraints: const BoxConstraints(maxWidth: 500),
           child: Container(
             padding: const EdgeInsets.all(24),
             decoration: BoxDecoration(
@@ -406,75 +404,31 @@ class _KdsBoardScreenState extends State<KdsBoardScreen> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text(
-                  'Sin local asignado aún',
+                  'Sin acceso de cocina asignado',
                   style: GoogleFonts.nunito(
                     fontSize: 20,
                     fontWeight: FontWeight.w900,
                     color: KdsColors.ink,
                   ),
                 ),
-                const SizedBox(height: 6),
+                const SizedBox(height: 8),
                 Text(
-                  'Tu cuenta (${widget.userEmail}) aún no tiene membresía de cocina en altiro-staging. Selecciona un restaurante para vincular tu rol kitchen y comenzar a recibir comandas:',
+                  'La cuenta ${widget.userEmail} no tiene permisos activos de cocina (rol kitchen) en ningún restaurante. Solicita al administrador del local que habilite o cree tu cuenta desde altiro Partners → Equipo y cocina.',
                   style: GoogleFonts.nunito(
-                    fontSize: 13.5,
+                    fontSize: 13.8,
                     color: KdsColors.muted,
                     fontWeight: FontWeight.w600,
+                    height: 1.5,
                   ),
                 ),
-                const SizedBox(height: 14),
-                if (options.isEmpty)
-                  Text(
-                    'No hay restaurantes cargados todavía. Abre primero la app cliente altiro para ejecutar el seed inicial en Firestore.',
-                    style: GoogleFonts.nunito(
-                      fontSize: 13,
-                      color: KdsColors.pillRedText,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  )
-                else
-                  for (final r in options)
-                    Container(
-                      margin: const EdgeInsets.only(bottom: 8),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 10,
-                      ),
-                      decoration: BoxDecoration(
-                        color: KdsColors.guestBoxBg,
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: KdsColors.guestBoxBorder),
-                      ),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              '${r.emoji} ${r.name}',
-                              style: GoogleFonts.nunito(
-                                fontSize: 14.5,
-                                fontWeight: FontWeight.w900,
-                                color: KdsColors.ink,
-                              ),
-                            ),
-                          ),
-                          ElevatedButton(
-                            onPressed: _linkingStaging
-                                ? null
-                                : () async {
-                                    setState(() => _linkingStaging = true);
-                                    try {
-                                      await repo.linkKitchenRoleInStaging(r.id);
-                                    } finally {
-                                      if (mounted) {
-                                        setState(() => _linkingStaging = false);
-                                      }
-                                    }
-                                  },
-                            child: const Text('Vincular cocina'),
-                          ),
-                        ],
-                      ),
-                    ),
+                const SizedBox(height: 16),
+                ElevatedButton(
+                  onPressed: () => widget.onSignOut(),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: KdsColors.headerDark,
+                  ),
+                  child: const Text('Cerrar sesión'),
+                ),
               ],
             ),
           ),

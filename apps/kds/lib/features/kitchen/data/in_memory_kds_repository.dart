@@ -50,10 +50,6 @@ class InMemoryKdsRepository extends KdsRepository {
       List.unmodifiable(_restaurants);
 
   @override
-  List<KdsRestaurantOption> get allRestaurantsForStagingLink =>
-      List.unmodifiable(_restaurants);
-
-  @override
   KdsRestaurantOption? get selectedRestaurant => _selected;
 
   @override
@@ -92,10 +88,5 @@ class InMemoryKdsRepository extends KdsRepository {
     if (idx < 0) return;
     _tickets[idx] = _tickets[idx].copyWith(status: next);
     notifyListeners();
-  }
-
-  @override
-  Future<void> linkKitchenRoleInStaging(String restaurantId) async {
-    await selectRestaurant(restaurantId);
   }
 }

@@ -1,9 +1,11 @@
 rules_version = '2';
 
-// Reglas de Cloud Firestore para altiro-staging (altiro cliente + altiro KDS).
-// Denegación por defecto, aislamiento estricto de perfil/pedidos por uid y de cocina por restaurante (rid).
+// Reglas unificadas de Cloud Firestore para altiro-staging:
+// - altiro (comensal): aislado por uid en users/{uid} y orders/{orderId}
+// - altiro Partners (administrador): aislado por restaurante mediante isAdmin(rid)
+// - altiro KDS (cocina): aislado por restaurante mediante isKitchen(rid) solo en pedidos pagados
 // Nota: al desplegar Cloud Functions (hold atómico, Webpay y proyección kds_tickets),
-// las escrituras directas en orders y members pasarán a ser exclusivas del backend.
+// las escrituras directas en orders pasarán a ser exclusivas del backend.
 service cloud.firestore {
   match /databases/{database}/documents {
 
@@ -15,11 +17,23 @@ service cloud.firestore {
       return isSignedIn() && request.auth.uid == uid;
     }
 
-    function isKitchen(rid) {
+    function memberPath(rid, uid) {
+      return /databases/$(database)/documents/restaurants/$(rid)/members/$(uid);
+    }
+
+    function hasRole(rid, role) {
       return isSignedIn()
-        && exists(/databases/$(database)/documents/restaurants/$(rid)/members/$(request.auth.uid))
-        && get(/databases/$(database)/documents/restaurants/$(rid)/members/$(request.auth.uid)).data.active == true
-        && 'kitchen' in get(/databases/$(database)/documents/restaurants/$(rid)/members/$(request.auth.uid)).data.roles;
+        && exists(memberPath(rid, request.auth.uid))
+        && get(memberPath(rid, request.auth.uid)).data.active == true
+        && role in get(memberPath(rid, request.auth.uid)).data.roles;
+    }
+
+    function isAdmin(rid) {
+      return hasRole(rid, 'admin');
+    }
+
+    function isKitchen(rid) {
+      return hasRole(rid, 'kitchen');
     }
 
     // Perfil privado del comensal: solo lectura y escritura por su dueño.
@@ -38,11 +52,12 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // Pedidos: dueño del pedido o personal de cocina autorizado del restaurante (solo pagados).
+    // Pedidos: dueño del pedido, administrador del restaurante o cocina autorizada (solo pagados).
     match /orders/{orderId} {
       allow read: if isSignedIn()
         && (
           resource.data.uid == request.auth.uid
+          || isAdmin(resource.data.restaurantId)
           || (resource.data.paymentStatus == 'confirmed' && isKitchen(resource.data.restaurantId))
         );
 
@@ -52,10 +67,7 @@ service cloud.firestore {
         && request.resource.data.totalClp is int
         && request.resource.data.totalClp > 0;
 
-      // Actualización controlada:
-      // - Dueño: cancelar o marcar reseñado.
-      // - Cocina autorizada: avanzar estado de preparación en pedidos confirmados.
-      // Nunca se permite alterar uid, restaurante, montos ni paymentStatus.
+      // Nunca se permite alterar uid, restaurante, montos ni paymentStatus desde cliente.
       allow update: if isSignedIn()
         && request.resource.data.uid == resource.data.uid
         && request.resource.data.restaurantId == resource.data.restaurantId
@@ -74,30 +86,68 @@ service cloud.firestore {
             && request.resource.data.diff(resource.data).affectedKeys()
                  .hasOnly(['status', 'prepStartedAt', 'closedAt', 'updatedAt'])
           )
+          || (
+            isAdmin(resource.data.restaurantId)
+            && request.resource.data.diff(resource.data).affectedKeys()
+                 .hasOnly(['arrived', 'arrivedAt', 'status', 'closedAt', 'updatedAt'])
+          )
         );
 
       allow delete: if false;
     }
 
-    // Catálogo público de restaurantes aprobados y membresías por local.
+    // Catálogo público de restaurantes y membresías por local.
     match /restaurants/{rid} {
       allow read: if isSignedIn();
 
-      // Staging: seed inicial de locales base cuando el documento aún no existe.
-      allow create: if isSignedIn() && !exists(/databases/$(database)/documents/restaurants/$(rid));
+      // Alta de nuevo local desde Partners o seed inicial de staging (si el doc no existe).
+      allow create: if isSignedIn()
+        && !exists(/databases/$(database)/documents/restaurants/$(rid));
 
-      // Staging: permite adjuntar reseñas desde el cliente autenticado.
+      // Actualización:
+      // - Admin del restaurante: operación del local (sin modificar `premium` ni `approved` en cliente).
+      // - Comensal autenticado: publicar reseña en `reviews`.
       allow update: if isSignedIn()
-        && request.resource.data.diff(resource.data).affectedKeys()
-             .hasOnly(['reviews', 'updatedAt']);
+        && (
+          (
+            isAdmin(rid)
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'name',
+              'type',
+              'emoji',
+              'description',
+              'available',
+              'products',
+              'reviews',
+              'totalTables',
+              'altiroQuota',
+              'conventionalLoad',
+              'toleranceMin',
+              'updatedAt'
+            ])
+          )
+          || request.resource.data.diff(resource.data).affectedKeys()
+               .hasOnly(['reviews', 'updatedAt'])
+        );
 
       allow delete: if false;
 
-      match /members/{uid} {
-        allow read: if isOwner(uid);
-        // Staging: vinculación controlada de cuenta propia como cocina para pruebas.
-        allow create, update: if isOwner(uid)
-          && request.resource.data.keys().hasOnly(['roles', 'active', 'updatedAt']);
+      match /members/{memberUid} {
+        // Cada usuario puede consultar su propia membresía; el admin puede listar todo su equipo.
+        allow read: if isOwner(memberUid) || isAdmin(rid);
+
+        // El admin puede crear/vincular personal (ej. rol kitchen).
+        // También se permite al fundador crear su propia membresía admin en el mismo batch que crea el restaurante.
+        allow create: if isAdmin(rid)
+          || (
+            isOwner(memberUid)
+            && getAfter(/databases/$(database)/documents/restaurants/$(rid)).data.ownerUid == request.auth.uid
+          );
+
+        allow update: if isAdmin(rid)
+          && request.resource.data.diff(resource.data).affectedKeys()
+               .hasOnly(['roles', 'active', 'name', 'email', 'updatedAt']);
+
         allow delete: if false;
       }
     }

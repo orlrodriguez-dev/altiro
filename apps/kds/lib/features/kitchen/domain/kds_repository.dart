@@ -11,7 +11,6 @@ abstract class KdsRepository extends ChangeNotifier {
   DateTime? get lastSyncedAt;
 
   List<KdsRestaurantOption> get authorizedRestaurants;
-  List<KdsRestaurantOption> get allRestaurantsForStagingLink;
   KdsRestaurantOption? get selectedRestaurant;
   List<KdsTicket> get activeTickets;
 
@@ -22,7 +21,4 @@ abstract class KdsRepository extends ChangeNotifier {
 
   /// Transición lineal autorizada: confirmed -> preparing -> ready -> delivered.
   Future<void> advanceTicketStatus(KdsTicket ticket);
-
-  /// Vincula rol `kitchen` en staging si la cuenta aún no tiene membresía asignada.
-  Future<void> linkKitchenRoleInStaging(String restaurantId);
 }
