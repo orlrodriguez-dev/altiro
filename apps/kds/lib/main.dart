@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'core/config/firebase_emulators_config.dart';
 import 'features/auth/data/firebase_kds_auth_repository.dart';
 import 'features/auth/domain/kds_auth_repository.dart';
 import 'features/auth/presentation/kds_auth_screen.dart';
@@ -17,6 +18,7 @@ Future<void> main() async {
 
   try {
     await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
+    await configureFirebaseEmulatorsIfEnabled();
     runApp(AltiroKdsApp(projectId: Firebase.app().options.projectId));
   } catch (e, st) {
     debugPrint('Error al inicializar Firebase en altiro KDS: $e\n$st');

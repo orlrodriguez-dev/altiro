@@ -184,10 +184,37 @@ class InMemoryPartnersRepository extends PartnersRepository {
   }
 
   @override
+  Future<void> sendLateNotice(String orderDocId) async {
+    notifyListeners();
+  }
+
+  @override
+  Future<void> closeNoShow(String orderDocId, {required String reason}) async {
+    _orders = _orders
+        .map(
+          (o) => o.docId == orderDocId
+              ? o.copyWith(status: 'closed_no_show')
+              : o,
+        )
+        .toList();
+    notifyListeners();
+  }
+
+  @override
   Future<void> markOrderDelivered(String orderDocId) async {
     _orders = _orders
         .map((o) => o.docId == orderDocId ? o.copyWith(status: 'delivered') : o)
         .toList();
+    notifyListeners();
+  }
+
+  @override
+  Future<String> requestPremiumCheckout() async {
+    return 'https://webpay3gint.transbank.cl/webpayserver/initTransaction?token_ws=test';
+  }
+
+  @override
+  Future<void> cancelPremiumRenewal() async {
     notifyListeners();
   }
 

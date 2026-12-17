@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'core/config/firebase_emulators_config.dart';
 import 'features/auth/data/firebase_partners_auth_repository.dart';
 import 'features/auth/domain/partners_auth_repository.dart';
 import 'features/auth/presentation/partners_auth_screen.dart';
@@ -17,6 +18,7 @@ Future<void> main() async {
 
   try {
     await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
+    await configureFirebaseEmulatorsIfEnabled();
     runApp(AltiroPartnersApp(projectId: Firebase.app().options.projectId));
   } catch (e, st) {
     debugPrint('Error al inicializar Firebase en altiro Partners: $e\n$st');

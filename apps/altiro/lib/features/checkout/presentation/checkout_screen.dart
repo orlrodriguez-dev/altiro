@@ -186,6 +186,12 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       final order = await widget.ordersRepository.createOrder(draft);
       if (!mounted) return;
       widget.onOrderConfirmed(order);
+    } catch (e) {
+      if (!mounted) return;
+      showAltiroToast(
+        context,
+        e.toString().replaceFirst('Exception: ', ''),
+      );
     } finally {
       if (mounted) setState(() => _submitting = false);
     }

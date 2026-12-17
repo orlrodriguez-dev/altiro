@@ -7,18 +7,23 @@ enum ReservationModality {
 }
 
 enum OrderStatus {
+  pendingPayment('Pendiente de pago', -1),
   confirmed('Pedido confirmado', 0),
   preparing('En preparación', 1),
   ready('Listo para servir', 2),
   delivered('Entregado', 3),
-  cancelled('Cancelado', -1);
+  cancelled('Cancelado', -1),
+  closedNoShow('Cerrado por inasistencia', -1),
+  refundReview('En revisión de devolución', -1);
 
   const OrderStatus(this.label, this.stepIndex);
   final String label;
   final int stepIndex;
 
   bool get isTerminal =>
-      this == OrderStatus.delivered || this == OrderStatus.cancelled;
+      this == OrderStatus.delivered ||
+      this == OrderStatus.cancelled ||
+      this == OrderStatus.closedNoShow;
 
   static const List<OrderStatus> progressSteps = [
     OrderStatus.confirmed,
@@ -26,6 +31,20 @@ enum OrderStatus {
     OrderStatus.ready,
     OrderStatus.delivered,
   ];
+
+  static OrderStatus fromBackend(String raw) {
+    return switch (raw) {
+      'pending_payment' || 'pendingPayment' => OrderStatus.pendingPayment,
+      'confirmed' => OrderStatus.confirmed,
+      'preparing' => OrderStatus.preparing,
+      'ready' => OrderStatus.ready,
+      'delivered' => OrderStatus.delivered,
+      'cancelled' => OrderStatus.cancelled,
+      'closed_no_show' || 'closedNoShow' => OrderStatus.closedNoShow,
+      'refund_review' || 'refundReview' => OrderStatus.refundReview,
+      _ => OrderStatus.confirmed,
+    };
+  }
 }
 
 enum PaymentStatus {

@@ -1,7 +1,7 @@
 import '../domain/order_models.dart';
 import '../domain/orders_repository.dart';
 
-/// Implementación temporal en memoria para pedidos y reservas.
+/// Implementación en memoria exclusiva para widget tests.
 class InMemoryOrdersRepository extends OrdersRepository {
   InMemoryOrdersRepository({List<AltiroOrder>? seed})
     : _orders = List<AltiroOrder>.from(seed ?? const []);
@@ -49,6 +49,34 @@ class InMemoryOrdersRepository extends OrdersRepository {
   }
 
   @override
+  Future<WebpayInitInfo> initWebpayPayment({
+    required String orderId,
+    required String returnUrl,
+  }) async {
+    final order = getById(orderId);
+    return WebpayInitInfo(
+      orderId: orderId,
+      token: 'test-token-$orderId',
+      checkoutUrl: 'https://webpay3gint.transbank.cl/?token_ws=test-token',
+      amountClp: order?.totalClp ?? 0,
+    );
+  }
+
+  @override
+  Future<void> confirmWebpayPayment({
+    required String orderId,
+    required String token,
+  }) async {
+    final idx = _orders.indexWhere((o) => o.id == orderId);
+    if (idx < 0) return;
+    _orders[idx] = _orders[idx].copyWith(
+      status: OrderStatus.confirmed,
+      paymentStatus: PaymentStatus.confirmed,
+    );
+    notifyListeners();
+  }
+
+  @override
   Future<void> markOrderReviewed(String orderId) async {
     final idx = _orders.indexWhere((o) => o.id == orderId);
     if (idx < 0) return;
@@ -57,12 +85,29 @@ class InMemoryOrdersRepository extends OrdersRepository {
   }
 
   @override
-  Future<void> cancelOrder(String orderId) async {
+  Future<CancellationResult> cancelOrder(
+    String orderId, {
+    String reason = '',
+  }) async {
     final idx = _orders.indexWhere((o) => o.id == orderId);
-    if (idx < 0) return;
+    if (idx < 0) {
+      return const CancellationResult(
+        outcome: 'NOT_FOUND',
+        message: 'Pedido no encontrado.',
+      );
+    }
     final current = _orders[idx];
-    if (!current.canRequestCancellation) return;
+    if (!current.canRequestCancellation) {
+      return const CancellationResult(
+        outcome: 'CANCELLATION_REVIEW',
+        message: 'Solicitud enviada a revisión.',
+      );
+    }
     _orders[idx] = current.copyWith(status: OrderStatus.cancelled);
     notifyListeners();
+    return const CancellationResult(
+      outcome: 'CANCELLED_FREE',
+      message: 'Pedido cancelado gratuitamente.',
+    );
   }
 }

@@ -1,22 +1,28 @@
 import 'dart:async';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/foundation.dart';
 
+import '../../../core/config/firebase_emulators_config.dart';
 import '../domain/partners_models.dart';
 import '../domain/partners_repository.dart';
 
-/// Implementación real de altiro Partners sobre Cloud Firestore (`altiro-staging`).
+/// Implementación real de altiro Partners sobre Cloud Firestore y Cloud Functions.
 class FirestorePartnersRepository extends PartnersRepository {
   FirestorePartnersRepository({
     required this.uid,
     FirebaseFirestore? firestore,
-  }) : _firestore = firestore ?? FirebaseFirestore.instance {
+    FirebaseFunctions? functions,
+  }) : _firestore = firestore ?? FirebaseFirestore.instance,
+       _functions =
+           functions ?? FirebaseFunctions.instanceFor(region: kFunctionsRegion) {
     _bootstrap();
   }
 
   final String uid;
   final FirebaseFirestore _firestore;
+  final FirebaseFunctions _functions;
 
   StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>? _restSub;
   StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _ordersSub;
@@ -259,19 +265,62 @@ class FirestorePartnersRepository extends PartnersRepository {
 
   @override
   Future<void> confirmArrival(String orderDocId) async {
-    await _firestore.collection('orders').doc(orderDocId).update({
-      'arrived': true,
-      'arrivedAt': FieldValue.serverTimestamp(),
-      'updatedAt': FieldValue.serverTimestamp(),
+    final callable = _functions.httpsCallable('registerArrivalAndDelivery');
+    await callable.call<Map<String, dynamic>>({
+      'orderId': orderDocId,
+      'action': 'check_in',
+    });
+  }
+
+  @override
+  Future<void> sendLateNotice(String orderDocId) async {
+    final callable = _functions.httpsCallable('registerArrivalAndDelivery');
+    await callable.call<Map<String, dynamic>>({
+      'orderId': orderDocId,
+      'action': 'late_notice',
+    });
+  }
+
+  @override
+  Future<void> closeNoShow(String orderDocId, {required String reason}) async {
+    final callable = _functions.httpsCallable('registerArrivalAndDelivery');
+    await callable.call<Map<String, dynamic>>({
+      'orderId': orderDocId,
+      'action': 'close_no_show',
+      'reason': reason,
     });
   }
 
   @override
   Future<void> markOrderDelivered(String orderDocId) async {
-    await _firestore.collection('orders').doc(orderDocId).update({
-      'status': 'delivered',
-      'closedAt': FieldValue.serverTimestamp(),
-      'updatedAt': FieldValue.serverTimestamp(),
+    final callable = _functions.httpsCallable('registerArrivalAndDelivery');
+    await callable.call<Map<String, dynamic>>({
+      'orderId': orderDocId,
+      'action': 'deliver',
+    });
+  }
+
+  @override
+  Future<String> requestPremiumCheckout() async {
+    final r = _selected;
+    if (r == null) throw StateError('No hay restaurante seleccionado');
+    final callable = _functions.httpsCallable('managePremiumSubscription');
+    final res = await callable.call<Map<String, dynamic>>({
+      'rid': r.id,
+      'action': 'create_checkout',
+    });
+    final data = Map<String, dynamic>.from(res.data);
+    return (data['checkoutUrl'] as String?) ?? '';
+  }
+
+  @override
+  Future<void> cancelPremiumRenewal() async {
+    final r = _selected;
+    if (r == null) throw StateError('No hay restaurante seleccionado');
+    final callable = _functions.httpsCallable('managePremiumSubscription');
+    await callable.call<Map<String, dynamic>>({
+      'rid': r.id,
+      'action': 'cancel_renewal',
     });
   }
 
@@ -388,10 +437,15 @@ class FirestorePartnersRepository extends PartnersRepository {
   }
 
   PartnerOrder _parseOrder(String docId, Map<String, dynamic> data) {
-    final createdTs = data['createdAt'];
-    final createdAt = createdTs is Timestamp
-        ? createdTs.toDate()
-        : DateTime.now();
+    final rawCreated = data['createdAt'] ?? data['createdAtMs'];
+    final DateTime createdAt;
+    if (rawCreated is Timestamp) {
+      createdAt = rawCreated.toDate();
+    } else if (rawCreated is num) {
+      createdAt = DateTime.fromMillisecondsSinceEpoch(rawCreated.toInt());
+    } else {
+      createdAt = DateTime.now();
+    }
     final rawItems = (data['items'] as List<dynamic>? ?? const []);
     final summary = rawItems
         .whereType<Map<String, dynamic>>()

@@ -66,6 +66,7 @@ class KdsTicket {
     required this.items,
     required this.status,
     required this.createdAt,
+    this.version = 1,
   });
 
   final String docId;
@@ -79,6 +80,7 @@ class KdsTicket {
   final List<KdsTicketItem> items;
   final KdsTicketStatus status;
   final DateTime createdAt;
+  final int version;
 
   String get modalityLabel => isPickup
       ? 'Retiro en local'

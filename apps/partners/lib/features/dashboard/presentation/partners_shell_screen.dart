@@ -375,6 +375,7 @@ class _PartnersShellScreenState extends State<PartnersShellScreen> {
         ),
       _PartnerNavTab.premium => PartnersPremiumSection(
           restaurant: restaurant,
+          repository: repo,
         ),
     };
   }

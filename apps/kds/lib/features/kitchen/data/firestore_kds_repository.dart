@@ -1,25 +1,31 @@
 import 'dart:async';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/foundation.dart';
 
+import '../../../core/config/firebase_emulators_config.dart';
 import '../domain/kds_models.dart';
 import '../domain/kds_repository.dart';
 
-/// Repositorio KDS real sobre Cloud Firestore (`altiro-staging`).
-/// Escucha únicamente pedidos pagados (`paymentStatus == 'confirmed'`) del local autorizado.
+/// Repositorio KDS real sobre Cloud Firestore (`kds_tickets`, proyección mínima sin precios)
+/// y Cloud Functions (`advanceKdsTicketStatus`).
 class FirestoreKdsRepository extends KdsRepository {
   FirestoreKdsRepository({
     required this.uid,
     FirebaseFirestore? firestore,
-  }) : _firestore = firestore ?? FirebaseFirestore.instance {
+    FirebaseFunctions? functions,
+  }) : _firestore = firestore ?? FirebaseFirestore.instance,
+       _functions =
+           functions ?? FirebaseFunctions.instanceFor(region: kFunctionsRegion) {
     _bootstrap();
   }
 
   final String uid;
   final FirebaseFirestore _firestore;
+  final FirebaseFunctions _functions;
 
-  StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _ordersSub;
+  StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _ticketsSub;
 
   bool _isLoading = true;
   bool _isRefreshing = false;
@@ -110,11 +116,11 @@ class FirestoreKdsRepository extends KdsRepository {
     }
   }
 
-  Query<Map<String, dynamic>> _ordersQuery(String restaurantId) {
+  /// Proyección mínima `kds_tickets` (Guía V2.0 secc. 05 y 12: solo comandas pagadas, sin valores).
+  Query<Map<String, dynamic>> _ticketsQuery(String restaurantId) {
     return _firestore
-        .collection('orders')
-        .where('restaurantId', isEqualTo: restaurantId)
-        .where('paymentStatus', isEqualTo: 'confirmed');
+        .collection('kds_tickets')
+        .where('rid', isEqualTo: restaurantId);
   }
 
   @override
@@ -124,15 +130,15 @@ class FirestoreKdsRepository extends KdsRepository {
       orElse: () => _authorizedRestaurants.first,
     );
 
-    await _ordersSub?.cancel();
-    _ordersSub = null;
+    await _ticketsSub?.cancel();
+    _ticketsSub = null;
 
     _selectedRestaurant = target;
     _isLoading = true;
     _errorMessage = null;
     notifyListeners();
 
-    _ordersSub = _ordersQuery(target.id)
+    _ticketsSub = _ticketsQuery(target.id)
         .snapshots(includeMetadataChanges: true)
         .listen(
           (snapshot) {
@@ -167,7 +173,7 @@ class FirestoreKdsRepository extends KdsRepository {
     notifyListeners();
 
     try {
-      final result = await _ordersQuery(
+      final result = await _ticketsQuery(
         selected.id,
       ).get(const GetOptions(source: Source.server));
       _activeTickets = _parseActiveTickets(result.docs);
@@ -196,17 +202,12 @@ class FirestoreKdsRepository extends KdsRepository {
       return;
     }
 
-    final updates = <String, Object?>{
-      'status': next.name,
-      'updatedAt': FieldValue.serverTimestamp(),
-    };
-    if (next == KdsTicketStatus.preparing) {
-      updates['prepStartedAt'] = FieldValue.serverTimestamp();
-    } else if (next == KdsTicketStatus.delivered) {
-      updates['closedAt'] = FieldValue.serverTimestamp();
-    }
-
-    await _firestore.collection('orders').doc(ticket.docId).update(updates);
+    final callable = _functions.httpsCallable('advanceKdsTicketStatus');
+    await callable.call<Map<String, dynamic>>({
+      'orderId': ticket.docId,
+      'nextStatus': next.name,
+      'expectedVersion': ticket.version,
+    });
   }
 
   List<KdsTicket> _parseActiveTickets(
@@ -215,19 +216,27 @@ class FirestoreKdsRepository extends KdsRepository {
     final parsed = <KdsTicket>[];
     for (final doc in docs) {
       final data = doc.data();
-      final statusName = (data['status'] as String?) ?? 'confirmed';
-      if (statusName == 'cancelled' || statusName == 'delivered') continue;
+      final stateName = (data['state'] as String?) ?? 'confirmed';
+      if (stateName == 'cancelled' ||
+          stateName == 'delivered' ||
+          stateName == 'closed_no_show') {
+        continue;
+      }
 
       final status = KdsTicketStatus.values.firstWhere(
-        (s) => s.name == statusName,
+        (s) => s.name == stateName,
         orElse: () => KdsTicketStatus.confirmed,
       );
       if (!status.isActive) continue;
 
       final arrivalTime = (data['arrivalTime'] as String?) ?? '13:15';
-      final createdTs = data['createdAt'];
-      final createdAt = createdTs is Timestamp
-          ? createdTs.toDate()
+      final startTargetTime =
+          (data['startTargetTime'] as String?) ??
+          computeStartTargetTime(arrivalTime);
+
+      final rawUpdated = data['updatedAtMs'];
+      final createdAt = rawUpdated is num
+          ? DateTime.fromMillisecondsSinceEpoch(rawUpdated.toInt())
           : DateTime.now();
 
       final rawItems = (data['items'] as List<dynamic>? ?? const []);
@@ -245,17 +254,18 @@ class FirestoreKdsRepository extends KdsRepository {
 
       parsed.add(
         KdsTicket(
-          docId: doc.id,
+          docId: (data['orderId'] as String?) ?? doc.id,
           orderCode: (data['orderCode'] as String?) ?? '#${doc.id}',
-          restaurantId: (data['restaurantId'] as String?) ?? '',
+          restaurantId: (data['rid'] as String?) ?? '',
           arrivalTime: arrivalTime,
-          startTargetTime: computeStartTargetTime(arrivalTime),
+          startTargetTime: startTargetTime,
           isPickup: (data['modality'] as String?) == 'pickup',
           partySize: (data['partySize'] as num?)?.toInt() ?? 1,
           guestNames: guestNames.isEmpty ? const ['Persona 1'] : guestNames,
           items: items,
           status: status,
           createdAt: createdAt,
+          version: (data['version'] as num?)?.toInt() ?? 1,
         ),
       );
     }
@@ -270,7 +280,7 @@ class FirestoreKdsRepository extends KdsRepository {
 
   @override
   void dispose() {
-    _ordersSub?.cancel();
+    _ticketsSub?.cancel();
     super.dispose();
   }
 }

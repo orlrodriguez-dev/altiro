@@ -54,9 +54,9 @@ class OrderDetailScreen extends StatelessWidget {
       ),
     );
     if (confirmed == true) {
-      await ordersRepository.cancelOrder(order.id);
+      final result = await ordersRepository.cancelOrder(order.id);
       if (context.mounted) {
-        showAltiroToast(context, 'Pedido ${order.id} cancelado.');
+        showAltiroToast(context, result.message);
       }
     }
   }

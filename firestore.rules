@@ -1,11 +1,9 @@
 rules_version = '2';
 
-// Reglas unificadas de Cloud Firestore para altiro-staging:
-// - altiro (comensal): aislado por uid en users/{uid} y orders/{orderId}
-// - altiro Partners (administrador): aislado por restaurante mediante isAdmin(rid)
-// - altiro KDS (cocina): aislado por restaurante mediante isKitchen(rid) solo en pedidos pagados
-// Nota: al desplegar Cloud Functions (hold atómico, Webpay y proyección kds_tickets),
-// las escrituras directas en orders pasarán a ser exclusivas del backend.
+// Reglas endurecidas de Cloud Firestore para altiro, altiro Partners y altiro KDS.
+// Principio: denegación por defecto, lectura estrictamente aislada por uid/rol/local
+// y mutaciones críticas (orders, kds_tickets, payments, subscriptions, capacity_slots)
+// reservadas EXCLUSIVAMENTE al backend (Cloud Functions Admin SDK).
 service cloud.firestore {
   match /databases/{database}/documents {
 
@@ -36,7 +34,7 @@ service cloud.firestore {
       return hasRole(rid, 'kitchen');
     }
 
-    // Perfil privado del comensal: solo lectura y escritura por su dueño.
+    // 1. Perfil privado del comensal: solo su dueño puede leer/editar.
     match /users/{uid} {
       allow read: if isOwner(uid);
       allow create, update: if isOwner(uid)
@@ -52,60 +50,76 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // Pedidos: dueño del pedido, administrador del restaurante o cocina autorizada (solo pagados).
+    // 2. Pedidos (documento financiero):
+    //    - Lectura: solo dueño del pedido o admin del restaurante (cocina NO lee orders).
+    //    - Escritura: exclusiva del backend Cloud Functions (hold, pagos, cancelación, llegada).
     match /orders/{orderId} {
       allow read: if isSignedIn()
         && (
           resource.data.uid == request.auth.uid
           || isAdmin(resource.data.restaurantId)
-          || (resource.data.paymentStatus == 'confirmed' && isKitchen(resource.data.restaurantId))
         );
-
-      // Staging pre-Cloud Functions: solo el dueño crea su propio pedido con monto entero positivo.
-      allow create: if isSignedIn()
-        && request.resource.data.uid == request.auth.uid
-        && request.resource.data.totalClp is int
-        && request.resource.data.totalClp > 0;
-
-      // Nunca se permite alterar uid, restaurante, montos ni paymentStatus desde cliente.
-      allow update: if isSignedIn()
-        && request.resource.data.uid == resource.data.uid
-        && request.resource.data.restaurantId == resource.data.restaurantId
-        && request.resource.data.totalClp == resource.data.totalClp
-        && request.resource.data.subtotalClp == resource.data.subtotalClp
-        && request.resource.data.paymentStatus == resource.data.paymentStatus
-        && (
-          (
-            resource.data.uid == request.auth.uid
-            && request.resource.data.diff(resource.data).affectedKeys()
-                 .hasOnly(['status', 'reviewed', 'updatedAt'])
-          )
-          || (
-            resource.data.paymentStatus == 'confirmed'
-            && isKitchen(resource.data.restaurantId)
-            && request.resource.data.diff(resource.data).affectedKeys()
-                 .hasOnly(['status', 'prepStartedAt', 'closedAt', 'updatedAt'])
-          )
-          || (
-            isAdmin(resource.data.restaurantId)
-            && request.resource.data.diff(resource.data).affectedKeys()
-                 .hasOnly(['arrived', 'arrivedAt', 'status', 'closedAt', 'updatedAt'])
-          )
-        );
-
-      allow delete: if false;
+      allow write: if false;
     }
 
-    // Catálogo público de restaurantes y membresías por local.
+    // 3. Proyección mínima de comandas KDS (sin valores financieros ni datos de contacto):
+    //    - Lectura: solo personal con rol `kitchen` activo del restaurante.
+    //    - Escritura: exclusiva del backend Cloud Functions (`confirmWebpayPayment`, `advanceKdsTicketStatus`).
+    match /kds_tickets/{orderId} {
+      allow read: if isSignedIn() && isKitchen(resource.data.rid);
+      allow write: if false;
+    }
+
+    // 4. Suscripciones altiro Premium: lectura solo admin del local; escritura exclusiva backend.
+    match /subscriptions/{rid} {
+      allow read: if isAdmin(rid);
+      allow write: if false;
+    }
+
+    // 5. Cupos de capacidad mixta: lectura admin del local; escritura exclusiva backend.
+    match /capacity_slots/{slotId} {
+      allow read: if isSignedIn() && isAdmin(resource.data.rid);
+      allow write: if false;
+    }
+
+    // 6. Colecciones privadas y financieras (acceso exclusivo backend Admin SDK).
+    match /payments/{pid} {
+      allow read, write: if false;
+    }
+    match /refunds/{id} {
+      allow read, write: if false;
+    }
+    match /settlements/{id} {
+      allow read, write: if false;
+    }
+    match /redemptions/{id} {
+      allow read, write: if false;
+    }
+    match /support_cases/{id} {
+      allow read, write: if false;
+    }
+    match /audit_events/{id} {
+      allow read, write: if false;
+    }
+
+    // 7. Cupones: lectura solo admin del local; canje y validación en backend.
+    match /coupons/{couponId} {
+      allow read: if isSignedIn() && isAdmin(resource.data.rid);
+      allow write: if false;
+    }
+
+    // 8. Catálogo público de restaurantes y membresías por local.
     match /restaurants/{rid} {
       allow read: if isSignedIn();
 
-      // Alta de nuevo local desde Partners o seed inicial de staging (si el doc no existe).
+      // Alta inicial desde Partners o seed de staging (nunca permite activar premium/sponsored desde cliente).
       allow create: if isSignedIn()
-        && !exists(/databases/$(database)/documents/restaurants/$(rid));
+        && !exists(/databases/$(database)/documents/restaurants/$(rid))
+        && request.resource.data.premium != true
+        && request.resource.data.sponsored != true;
 
-      // Actualización:
-      // - Admin del restaurante: operación del local (sin modificar `premium` ni `approved` en cliente).
+      // Actualización controlada:
+      // - Admin del local: solo carta, disponibilidad y capacidad (JAMÁS premium, sponsored ni approved).
       // - Comensal autenticado: publicar reseña en `reviews`.
       allow update: if isSignedIn()
         && (
@@ -133,11 +147,8 @@ service cloud.firestore {
       allow delete: if false;
 
       match /members/{memberUid} {
-        // Cada usuario puede consultar su propia membresía; el admin puede listar todo su equipo.
         allow read: if isOwner(memberUid) || isAdmin(rid);
 
-        // El admin puede crear/vincular personal (ej. rol kitchen).
-        // También se permite al fundador crear su propia membresía admin en el mismo batch que crea el restaurante.
         allow create: if isAdmin(rid)
           || (
             isOwner(memberUid)
@@ -152,7 +163,7 @@ service cloud.firestore {
       }
     }
 
-    // Denegación por defecto para cualquier otra colección.
+    // Denegación por defecto para cualquier otra ruta.
     match /{document=**} {
       allow read, write: if false;
     }

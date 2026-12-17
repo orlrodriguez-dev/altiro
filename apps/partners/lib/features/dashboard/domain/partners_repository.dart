@@ -34,7 +34,12 @@ abstract class PartnersRepository extends ChangeNotifier {
   });
 
   Future<void> confirmArrival(String orderDocId);
+  Future<void> sendLateNotice(String orderDocId);
+  Future<void> closeNoShow(String orderDocId, {required String reason});
   Future<void> markOrderDelivered(String orderDocId);
+
+  Future<String> requestPremiumCheckout();
+  Future<void> cancelPremiumRenewal();
 
   Future<void> replyToReview({
     required String reviewId,

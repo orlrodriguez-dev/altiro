@@ -444,14 +444,16 @@ class _PartnersReviewsSectionState extends State<PartnersReviewsSection> {
   }
 }
 
-/// Módulo altiro Premium (Guía V2.0 secc. 13: transparente, sin falsa activación cliente).
+/// Módulo altiro Premium (Guía V2.0 secc. 13: transparente, validado en servidor).
 class PartnersPremiumSection extends StatelessWidget {
   const PartnersPremiumSection({
     super.key,
     required this.restaurant,
+    required this.repository,
   });
 
   final PartnerRestaurant restaurant;
+  final PartnersRepository repository;
 
   @override
   Widget build(BuildContext context) {
@@ -540,18 +542,41 @@ class PartnersPremiumSection extends StatelessWidget {
               ),
               const SizedBox(height: 14),
               ElevatedButton(
-                onPressed: () {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text(
-                        'El portal web de pago Premium (Webpay) se conectará en el hito de Cloud Functions.',
-                      ),
-                    ),
-                  );
+                onPressed: () async {
+                  try {
+                    if (restaurant.premium) {
+                      await repository.cancelPremiumRenewal();
+                      if (!context.mounted) return;
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text(
+                            'Renovación cancelada. Conservas beneficios hasta fin de período.',
+                          ),
+                        ),
+                      );
+                    } else {
+                      final url = await repository.requestPremiumCheckout();
+                      if (!context.mounted) return;
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text(
+                            url.isNotEmpty
+                                ? 'Portal de pago Webpay generado: $url'
+                                : 'Checkout Premium iniciado en servidor.',
+                          ),
+                        ),
+                      );
+                    }
+                  } catch (e) {
+                    if (!context.mounted) return;
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(content: Text('Error Premium: $e')),
+                    );
+                  }
                 },
                 child: Text(
                   restaurant.premium
-                      ? 'Gestionar renovación en portal web'
+                      ? 'Cancelar renovación automática'
                       : 'Suscribirme en portal web',
                 ),
               ),

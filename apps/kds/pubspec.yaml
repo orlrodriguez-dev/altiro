@@ -41,6 +41,7 @@ dependencies:
   google_fonts: ^8.0.2
   flutter_web_plugins:
     sdk: flutter
+  cloud_functions: ^7.2.0
 
 dev_dependencies:
   flutter_test:
