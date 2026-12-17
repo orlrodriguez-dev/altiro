@@ -1,9 +1,9 @@
 rules_version = '2';
 
-// Reglas iniciales de Cloud Firestore para altiro-staging.
-// Denegación por defecto y aislamiento estricto de perfil y pedidos por uid.
-// Nota: al desplegar Cloud Functions (hold atómico, Webpay y KDS), las escrituras
-// directas de orders y restaurants pasarán a ser exclusivas del backend (`allow write: if false`).
+// Reglas de Cloud Firestore para altiro-staging (altiro cliente + altiro KDS).
+// Denegación por defecto, aislamiento estricto de perfil/pedidos por uid y de cocina por restaurante (rid).
+// Nota: al desplegar Cloud Functions (hold atómico, Webpay y proyección kds_tickets),
+// las escrituras directas en orders y members pasarán a ser exclusivas del backend.
 service cloud.firestore {
   match /databases/{database}/documents {
 
@@ -13,6 +13,13 @@ service cloud.firestore {
 
     function isOwner(uid) {
       return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isKitchen(rid) {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/restaurants/$(rid)/members/$(request.auth.uid))
+        && get(/databases/$(database)/documents/restaurants/$(rid)/members/$(request.auth.uid)).data.active == true
+        && 'kitchen' in get(/databases/$(database)/documents/restaurants/$(rid)/members/$(request.auth.uid)).data.roles;
     }
 
     // Perfil privado del comensal: solo lectura y escritura por su dueño.
@@ -31,9 +38,13 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // Pedidos del comensal: aislados estrictamente por resource.data.uid.
+    // Pedidos: dueño del pedido o personal de cocina autorizado del restaurante (solo pagados).
     match /orders/{orderId} {
-      allow read: if isSignedIn() && resource.data.uid == request.auth.uid;
+      allow read: if isSignedIn()
+        && (
+          resource.data.uid == request.auth.uid
+          || (resource.data.paymentStatus == 'confirmed' && isKitchen(resource.data.restaurantId))
+        );
 
       // Staging pre-Cloud Functions: solo el dueño crea su propio pedido con monto entero positivo.
       allow create: if isSignedIn()
@@ -41,25 +52,38 @@ service cloud.firestore {
         && request.resource.data.totalClp is int
         && request.resource.data.totalClp > 0;
 
-      // El dueño no puede alterar uid, restaurante, montos ni estado de pago.
+      // Actualización controlada:
+      // - Dueño: cancelar o marcar reseñado.
+      // - Cocina autorizada: avanzar estado de preparación en pedidos confirmados.
+      // Nunca se permite alterar uid, restaurante, montos ni paymentStatus.
       allow update: if isSignedIn()
-        && resource.data.uid == request.auth.uid
         && request.resource.data.uid == resource.data.uid
         && request.resource.data.restaurantId == resource.data.restaurantId
         && request.resource.data.totalClp == resource.data.totalClp
         && request.resource.data.subtotalClp == resource.data.subtotalClp
         && request.resource.data.paymentStatus == resource.data.paymentStatus
-        && request.resource.data.diff(resource.data).affectedKeys()
-             .hasOnly(['status', 'reviewed', 'updatedAt']);
+        && (
+          (
+            resource.data.uid == request.auth.uid
+            && request.resource.data.diff(resource.data).affectedKeys()
+                 .hasOnly(['status', 'reviewed', 'updatedAt'])
+          )
+          || (
+            resource.data.paymentStatus == 'confirmed'
+            && isKitchen(resource.data.restaurantId)
+            && request.resource.data.diff(resource.data).affectedKeys()
+                 .hasOnly(['status', 'prepStartedAt', 'closedAt', 'updatedAt'])
+          )
+        );
 
       allow delete: if false;
     }
 
-    // Catálogo público de restaurantes aprobados.
+    // Catálogo público de restaurantes aprobados y membresías por local.
     match /restaurants/{rid} {
       allow read: if isSignedIn();
 
-      // Staging: permite seed inicial de locales base cuando el documento aún no existe.
+      // Staging: seed inicial de locales base cuando el documento aún no existe.
       allow create: if isSignedIn() && !exists(/databases/$(database)/documents/restaurants/$(rid));
 
       // Staging: permite adjuntar reseñas desde el cliente autenticado.
@@ -68,6 +92,14 @@ service cloud.firestore {
              .hasOnly(['reviews', 'updatedAt']);
 
       allow delete: if false;
+
+      match /members/{uid} {
+        allow read: if isOwner(uid);
+        // Staging: vinculación controlada de cuenta propia como cocina para pruebas.
+        allow create, update: if isOwner(uid)
+          && request.resource.data.keys().hasOnly(['roles', 'active', 'updatedAt']);
+        allow delete: if false;
+      }
     }
 
     // Denegación por defecto para cualquier otra colección.
