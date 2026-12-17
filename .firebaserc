@@ -1,0 +1,6 @@
+{
+  "projects": {
+    "default": "altiro-staging",
+    "staging": "altiro-staging"
+  }
+}
