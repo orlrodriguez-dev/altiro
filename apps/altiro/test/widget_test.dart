@@ -2,6 +2,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:altiro/core/di/app_repositories.dart';
+import 'package:altiro/features/auth/data/in_memory_auth_repository.dart';
+import 'package:altiro/features/auth/domain/auth_repository.dart';
 import 'package:altiro/main.dart';
 
 void main() {
@@ -9,10 +12,76 @@ void main() {
     GoogleFonts.config.allowRuntimeFetching = false;
   });
 
+  Widget buildAuthenticatedApp({AuthUser? user}) {
+    final auth = InMemoryAuthRepository(
+      initialUser:
+          user ??
+          const AuthUser(
+            uid: 'uid-test',
+            email: 'test@altiro.cl',
+            displayName: 'Comensal Test',
+          ),
+    );
+    return AltiroApp(
+      projectId: 'altiro-staging',
+      authRepository: auth,
+      repositoriesBuilder: (_) => AppRepositories.inMemory(),
+    );
+  }
+
+  testWidgets('Acceso y Registro: validaciones inline y creación de cuenta', (
+    tester,
+  ) async {
+    final auth = InMemoryAuthRepository();
+    await tester.pumpWidget(
+      AltiroApp(
+        projectId: 'altiro-staging',
+        authRepository: auth,
+        repositoriesBuilder: (_) => AppRepositories.inMemory(),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('¡Bienvenido a altiro!'), findsOneWidget);
+
+    // Cambiar a modo registro
+    await tester.ensureVisible(find.byKey(const Key('auth-mode-toggle')));
+    await tester.tap(find.byKey(const Key('auth-mode-toggle')));
+    await tester.pumpAndSettle();
+    expect(find.text('Crea tu cuenta'), findsOneWidget);
+
+    // Enviar vacío debe mostrar validaciones inline
+    await tester.ensureVisible(find.byKey(const Key('auth-submit-btn')));
+    await tester.tap(find.byKey(const Key('auth-submit-btn')));
+    await tester.pump();
+    expect(
+      find.text('Ingresa tu nombre (mínimo 2 caracteres).'),
+      findsOneWidget,
+    );
+
+    // Completar datos válidos y entrar al shell
+    await tester.enterText(find.byKey(const Key('auth-name-input')), 'Camila');
+    await tester.enterText(
+      find.byKey(const Key('auth-email-input')),
+      'camila@altiro.cl',
+    );
+    await tester.enterText(
+      find.byKey(const Key('auth-password-input')),
+      '123456',
+    );
+    await tester.ensureVisible(find.byKey(const Key('auth-submit-btn')));
+    await tester.tap(find.byKey(const Key('auth-submit-btn')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('¿Qué te gustaría comer hoy?'), findsOneWidget);
+    auth.dispose();
+  });
+
   testWidgets('Renderiza inicio y descubrimiento con filtros y mapa', (
     tester,
   ) async {
-    await tester.pumpWidget(const AltiroApp(projectId: 'altiro-staging'));
+    await tester.pumpWidget(buildAuthenticatedApp());
+    await tester.pumpAndSettle();
 
     expect(find.text('altiro'), findsOneWidget);
     expect(find.text('¿Qué te gustaría comer hoy?'), findsOneWidget);
@@ -31,27 +100,24 @@ void main() {
   testWidgets('Flujo completo: carta -> carrito -> checkout -> Mis pedidos', (
     tester,
   ) async {
-    await tester.pumpWidget(const AltiroApp(projectId: 'altiro-staging'));
+    await tester.pumpWidget(buildAuthenticatedApp());
+    await tester.pumpAndSettle();
 
-    // Abrir menú del primer restaurante (Burger Master)
     await tester.ensureVisible(find.text('Ver menú').first);
     await tester.pumpAndSettle();
     await tester.tap(find.text('Ver menú').first);
     await tester.pumpAndSettle();
     expect(find.text('Carta de Burger Master'), findsOneWidget);
 
-    // Agregar producto al carrito
     await tester.ensureVisible(find.byKey(const Key('add-product-b1')));
     await tester.tap(find.byKey(const Key('add-product-b1')));
     await tester.pumpAndSettle();
 
-    // Continuar a checkout
     await tester.ensureVisible(find.byKey(const Key('continue-checkout-btn')));
     await tester.tap(find.byKey(const Key('continue-checkout-btn')));
     await tester.pumpAndSettle();
     expect(find.text('Confirma tu reserva'), findsOneWidget);
 
-    // Aceptar condiciones y confirmar reserva
     await tester.ensureVisible(find.byKey(const Key('checkout-terms-checkbox')));
     await tester.tap(find.byKey(const Key('checkout-terms-checkbox')));
     await tester.pump();
@@ -61,7 +127,6 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('¡Reserva confirmada!'), findsOneWidget);
 
-    // Ir a seguimiento en Mis pedidos
     await tester.ensureVisible(find.byKey(const Key('confirmation-track-btn')));
     await tester.tap(find.byKey(const Key('confirmation-track-btn')));
     await tester.pumpAndSettle();
@@ -69,10 +134,11 @@ void main() {
     expect(find.text('Pedido confirmado'), findsOneWidget);
   });
 
-  testWidgets('Mi perfil: modo lectura, edición validada y guardado', (
+  testWidgets('Mi perfil: modo lectura, edición validada y cierre de sesión', (
     tester,
   ) async {
-    await tester.pumpWidget(const AltiroApp(projectId: 'altiro-staging'));
+    await tester.pumpWidget(buildAuthenticatedApp());
+    await tester.pumpAndSettle();
 
     await tester.tap(find.byKey(const Key('nav-profile')));
     await tester.pumpAndSettle();
@@ -100,6 +166,12 @@ void main() {
 
     expect(find.text('Orlando'), findsWidgets);
     expect(find.text('orlando@altiro.cl'), findsOneWidget);
+
+    await tester.ensureVisible(find.byKey(const Key('profile-signout-btn')));
+    await tester.tap(find.byKey(const Key('profile-signout-btn')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('¡Bienvenido a altiro!'), findsOneWidget);
   });
 
   testWidgets('Muestra error si Firebase falla al inicializar', (tester) async {

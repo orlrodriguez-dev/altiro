@@ -26,10 +26,12 @@ class AltiroShell extends StatefulWidget {
     super.key,
     required this.repositories,
     this.projectId,
+    this.onSignOut,
   });
 
   final AppRepositories repositories;
   final String? projectId;
+  final Future<void> Function()? onSignOut;
 
   @override
   State<AltiroShell> createState() => _AltiroShellState();
@@ -97,6 +99,7 @@ class _AltiroShellState extends State<AltiroShell> {
       restaurantsRepository: widget.repositories.restaurants,
       ordersRepository: widget.repositories.orders,
       onOpenOrder: _openOrderTracking,
+      onSignOut: widget.onSignOut,
     );
   }
 

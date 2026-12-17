@@ -1,12 +1,15 @@
+import '../../features/discovery/data/firestore_restaurants_repository.dart';
 import '../../features/discovery/data/in_memory_restaurants_repository.dart';
 import '../../features/discovery/domain/restaurants_repository.dart';
+import '../../features/orders/data/firestore_orders_repository.dart';
 import '../../features/orders/data/in_memory_orders_repository.dart';
 import '../../features/orders/domain/orders_repository.dart';
+import '../../features/profile/data/firestore_profile_repository.dart';
 import '../../features/profile/data/in_memory_profile_repository.dart';
 import '../../features/profile/domain/profile_repository.dart';
 
 /// Contenedor de repositorios de la app cliente.
-/// Permite alternar entre implementación en memoria y Firebase/Firestore sin tocar las pantallas.
+/// En producción/staging usa Cloud Firestore; en widget tests usa memoria.
 class AppRepositories {
   const AppRepositories({
     required this.restaurants,
@@ -19,6 +22,22 @@ class AppRepositories {
       restaurants: InMemoryRestaurantsRepository(),
       orders: InMemoryOrdersRepository(),
       profile: InMemoryProfileRepository(),
+    );
+  }
+
+  factory AppRepositories.firestore({
+    required String uid,
+    String initialName = '',
+    String initialEmail = '',
+  }) {
+    return AppRepositories(
+      restaurants: FirestoreRestaurantsRepository(),
+      orders: FirestoreOrdersRepository(uid: uid),
+      profile: FirestoreProfileRepository(
+        uid: uid,
+        initialName: initialName,
+        initialEmail: initialEmail,
+      ),
     );
   }
 

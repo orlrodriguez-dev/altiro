@@ -1,7 +1,12 @@
+import 'dart:async';
+
 import 'package:firebase_core/firebase_core.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'core/di/app_repositories.dart';
+import 'features/auth/data/firebase_auth_repository.dart';
+import 'features/auth/domain/auth_repository.dart';
+import 'features/auth/presentation/auth_screen.dart';
 import 'features/shell/presentation/altiro_shell.dart';
 import 'firebase_options.dart';
 import 'theme/altiro_theme.dart';
@@ -23,33 +28,71 @@ class AltiroApp extends StatefulWidget {
     super.key,
     this.projectId,
     this.error,
-    this.repositories,
+    this.authRepository,
+    this.repositoriesBuilder,
   });
 
   final String? projectId;
   final String? error;
-  final AppRepositories? repositories;
+  final AuthRepository? authRepository;
+  final AppRepositories Function(AuthUser user)? repositoriesBuilder;
 
   @override
   State<AltiroApp> createState() => _AltiroAppState();
 }
 
 class _AltiroAppState extends State<AltiroApp> {
-  late final AppRepositories _repositories;
-  late final bool _ownsRepositories;
+  AuthRepository? _authRepository;
+  StreamSubscription<AuthUser?>? _authSub;
+  AuthUser? _currentUser;
+  bool _authReady = false;
+  AppRepositories? _sessionRepositories;
 
   @override
   void initState() {
     super.initState();
-    _ownsRepositories = widget.repositories == null;
-    _repositories = widget.repositories ?? AppRepositories.inMemory();
+    if (widget.error != null) return;
+
+    _authRepository = widget.authRepository ?? FirebaseAuthRepository();
+    _syncSession(_authRepository!.currentUser, initial: true);
+    _authSub = _authRepository!.authStateChanges().listen((user) {
+      if (!mounted) return;
+      _syncSession(user);
+    });
+  }
+
+  void _syncSession(AuthUser? user, {bool initial = false}) {
+    final prevUid = _currentUser?.uid;
+    final nextUid = user?.uid;
+
+    if (prevUid != nextUid || (user != null && _sessionRepositories == null)) {
+      _sessionRepositories?.dispose();
+      _sessionRepositories = user == null
+          ? null
+          : (widget.repositoriesBuilder != null
+              ? widget.repositoriesBuilder!(user)
+              : AppRepositories.firestore(
+                  uid: user.uid,
+                  initialName: user.displayName,
+                  initialEmail: user.email,
+                ));
+    }
+
+    if (initial) {
+      _currentUser = user;
+      _authReady = user != null;
+    } else {
+      setState(() {
+        _currentUser = user;
+        _authReady = true;
+      });
+    }
   }
 
   @override
   void dispose() {
-    if (_ownsRepositories) {
-      _repositories.dispose();
-    }
+    _authSub?.cancel();
+    _sessionRepositories?.dispose();
     super.dispose();
   }
 
@@ -59,27 +102,50 @@ class _AltiroAppState extends State<AltiroApp> {
       title: 'altiro',
       debugShowCheckedModeBanner: false,
       theme: AltiroTheme.light(),
-      home: widget.error == null
-          ? AltiroShell(
-              repositories: _repositories,
-              projectId: widget.projectId,
-            )
-          : Scaffold(
-              body: Center(
-                child: Padding(
-                  padding: const EdgeInsets.all(24),
-                  child: Text(
-                    'Error de Firebase: ${widget.error}',
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.w700,
-                      color: Color(0xFFF0442D),
-                    ),
-                  ),
-                ),
+      home: _buildHome(),
+    );
+  }
+
+  Widget _buildHome() {
+    if (widget.error != null) {
+      return Scaffold(
+        body: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Text(
+              'Error de Firebase: ${widget.error}',
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.w700,
+                color: Color(0xFFF0442D),
               ),
             ),
+          ),
+        ),
+      );
+    }
+
+    if (!_authReady) {
+      return const Scaffold(
+        body: Center(child: CircularProgressIndicator()),
+      );
+    }
+
+    final user = _currentUser;
+    final repos = _sessionRepositories;
+    if (user == null || repos == null) {
+      return AuthScreen(
+        authRepository: _authRepository!,
+        projectId: widget.projectId,
+      );
+    }
+
+    return AltiroShell(
+      key: ValueKey('shell-${user.uid}'),
+      repositories: repos,
+      projectId: widget.projectId,
+      onSignOut: () => _authRepository!.signOut(),
     );
   }
 }

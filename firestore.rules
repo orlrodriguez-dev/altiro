@@ -1,0 +1,78 @@
+rules_version = '2';
+
+// Reglas iniciales de Cloud Firestore para altiro-staging.
+// Denegación por defecto y aislamiento estricto de perfil y pedidos por uid.
+// Nota: al desplegar Cloud Functions (hold atómico, Webpay y KDS), las escrituras
+// directas de orders y restaurants pasarán a ser exclusivas del backend (`allow write: if false`).
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    // Perfil privado del comensal: solo lectura y escritura por su dueño.
+    match /users/{uid} {
+      allow read: if isOwner(uid);
+      allow create, update: if isOwner(uid)
+        && request.resource.data.keys().hasOnly([
+          'name',
+          'email',
+          'phone',
+          'locationConsent',
+          'marketingConsent',
+          'createdAt',
+          'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    // Pedidos del comensal: aislados estrictamente por resource.data.uid.
+    match /orders/{orderId} {
+      allow read: if isSignedIn() && resource.data.uid == request.auth.uid;
+
+      // Staging pre-Cloud Functions: solo el dueño crea su propio pedido con monto entero positivo.
+      allow create: if isSignedIn()
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.totalClp is int
+        && request.resource.data.totalClp > 0;
+
+      // El dueño no puede alterar uid, restaurante, montos ni estado de pago.
+      allow update: if isSignedIn()
+        && resource.data.uid == request.auth.uid
+        && request.resource.data.uid == resource.data.uid
+        && request.resource.data.restaurantId == resource.data.restaurantId
+        && request.resource.data.totalClp == resource.data.totalClp
+        && request.resource.data.subtotalClp == resource.data.subtotalClp
+        && request.resource.data.paymentStatus == resource.data.paymentStatus
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['status', 'reviewed', 'updatedAt']);
+
+      allow delete: if false;
+    }
+
+    // Catálogo público de restaurantes aprobados.
+    match /restaurants/{rid} {
+      allow read: if isSignedIn();
+
+      // Staging: permite seed inicial de locales base cuando el documento aún no existe.
+      allow create: if isSignedIn() && !exists(/databases/$(database)/documents/restaurants/$(rid));
+
+      // Staging: permite adjuntar reseñas desde el cliente autenticado.
+      allow update: if isSignedIn()
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['reviews', 'updatedAt']);
+
+      allow delete: if false;
+    }
+
+    // Denegación por defecto para cualquier otra colección.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

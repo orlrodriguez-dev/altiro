@@ -17,12 +17,14 @@ class ProfileScreen extends StatefulWidget {
     required this.restaurantsRepository,
     required this.ordersRepository,
     required this.onOpenOrder,
+    this.onSignOut,
   });
 
   final ProfileRepository profileRepository;
   final RestaurantsRepository restaurantsRepository;
   final OrdersRepository ordersRepository;
   final ValueChanged<String> onOpenOrder;
+  final Future<void> Function()? onSignOut;
 
   @override
   State<ProfileScreen> createState() => _ProfileScreenState();
@@ -373,6 +375,24 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         ? null
                         : () => widget.onOpenOrder(entry.review.orderId!),
                   ),
+
+              if (widget.onSignOut != null) ...[
+                const Divider(height: 28, color: AltiroColors.line),
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    key: const Key('profile-signout-btn'),
+                    onPressed: () => widget.onSignOut!(),
+                    icon: const Icon(Icons.logout_rounded, size: 17),
+                    label: const Text('Cerrar sesión'),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: AltiroColors.accentCoral,
+                      side: const BorderSide(color: Color(0xFFF3B8AE)),
+                      padding: const EdgeInsets.symmetric(vertical: 11),
+                    ),
+                  ),
+                ),
+              ],
             ],
           ),
         );
