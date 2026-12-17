@@ -21,6 +21,7 @@ class RestaurantReviewSummary {
     required this.stars,
     required this.text,
     this.reply = '',
+    this.orderId,
   });
 
   final String id;
@@ -28,6 +29,7 @@ class RestaurantReviewSummary {
   final int stars;
   final String text;
   final String reply;
+  final String? orderId;
 }
 
 class RestaurantSummary {
@@ -46,6 +48,7 @@ class RestaurantSummary {
     required this.mapY,
     required this.products,
     required this.reviews,
+    this.toleranceMin = 15,
   });
 
   final String id;
@@ -58,6 +61,7 @@ class RestaurantSummary {
   final bool approved;
   final bool sponsored;
   final String description;
+  final int toleranceMin;
 
   /// Posición relativa normalizada (0..1) para la vista previa de mapa.
   final double mapX;
@@ -74,4 +78,38 @@ class RestaurantSummary {
 
   String get formattedRating =>
       averageRating.toStringAsFixed(1).replaceAll('.', ',');
+
+  List<String> get categories {
+    final seen = <String>{};
+    final ordered = <String>[];
+    for (final p in products) {
+      if (seen.add(p.category)) {
+        ordered.add(p.category);
+      }
+    }
+    return ordered;
+  }
+
+  RestaurantSummary copyWith({
+    List<RestaurantReviewSummary>? reviews,
+    bool? available,
+  }) {
+    return RestaurantSummary(
+      id: id,
+      name: name,
+      type: type,
+      emoji: emoji,
+      distanceMin: distanceMin,
+      blocksApprox: blocksApprox,
+      available: available ?? this.available,
+      approved: approved,
+      sponsored: sponsored,
+      description: description,
+      mapX: mapX,
+      mapY: mapY,
+      products: products,
+      reviews: reviews ?? this.reviews,
+      toleranceMin: toleranceMin,
+    );
+  }
 }

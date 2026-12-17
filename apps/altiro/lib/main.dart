@@ -1,6 +1,7 @@
 import 'package:firebase_core/firebase_core.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'core/di/app_repositories.dart';
 import 'features/shell/presentation/altiro_shell.dart';
 import 'firebase_options.dart';
 import 'theme/altiro_theme.dart';
@@ -17,11 +18,40 @@ Future<void> main() async {
   }
 }
 
-class AltiroApp extends StatelessWidget {
-  const AltiroApp({super.key, this.projectId, this.error});
+class AltiroApp extends StatefulWidget {
+  const AltiroApp({
+    super.key,
+    this.projectId,
+    this.error,
+    this.repositories,
+  });
 
   final String? projectId;
   final String? error;
+  final AppRepositories? repositories;
+
+  @override
+  State<AltiroApp> createState() => _AltiroAppState();
+}
+
+class _AltiroAppState extends State<AltiroApp> {
+  late final AppRepositories _repositories;
+  late final bool _ownsRepositories;
+
+  @override
+  void initState() {
+    super.initState();
+    _ownsRepositories = widget.repositories == null;
+    _repositories = widget.repositories ?? AppRepositories.inMemory();
+  }
+
+  @override
+  void dispose() {
+    if (_ownsRepositories) {
+      _repositories.dispose();
+    }
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -29,14 +59,17 @@ class AltiroApp extends StatelessWidget {
       title: 'altiro',
       debugShowCheckedModeBanner: false,
       theme: AltiroTheme.light(),
-      home: error == null
-          ? AltiroShell(projectId: projectId)
+      home: widget.error == null
+          ? AltiroShell(
+              repositories: _repositories,
+              projectId: widget.projectId,
+            )
           : Scaffold(
               body: Center(
                 child: Padding(
                   padding: const EdgeInsets.all(24),
                   child: Text(
-                    'Error de Firebase: $error',
+                    'Error de Firebase: ${widget.error}',
                     textAlign: TextAlign.center,
                     style: const TextStyle(
                       fontSize: 18,
