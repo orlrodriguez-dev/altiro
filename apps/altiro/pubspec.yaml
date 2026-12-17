@@ -39,6 +39,7 @@ dependencies:
   # Requerido por el registrador de plugins web generado por Flutter.
   flutter_web_plugins:
     sdk: flutter
+  google_fonts: ^9.0.0
 
 dev_dependencies:
   flutter_test:
@@ -61,6 +62,9 @@ flutter:
   # included with your application, so that you can use the icons in
   # the material Icons class.
   uses-material-design: true
+
+  assets:
+    - assets/images/
 
   # To add assets to your application, add an assets section, like this:
   # assets:
